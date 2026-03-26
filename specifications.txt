@@ -1,0 +1,653 @@
+DOSSIER DE SPECIFICATION
+Serveur MCP - Activité des ambulanciers
+
+Version : 1.0
+Date : 2026-03-26
+
+============================================================
+1. OBJET DU DOCUMENT
+============================================================
+
+Le présent document a pour objet de définir les spécifications fonctionnelles
+et techniques d’un premier serveur MCP destiné à exposer à des intelligences
+artificielles des données d’activité des ambulanciers de l’entreprise.
+
+Le serveur devra permettre à une IA autorisée d’interroger de manière
+structurée les informations suivantes :
+
+- jours travaillés
+- horaires de début et de fin
+- amplitudes de travail
+- nombre d’heures effectuées
+- moyennes sur une période
+- classements des ambulanciers selon différents critères temporels
+
+Le périmètre initial est strictement limité à de la consultation en lecture
+seule.
+
+============================================================
+2. CONTEXTE
+============================================================
+
+L’entreprise dispose de données relatives à l’activité des salariés, et plus
+particulièrement des ambulanciers, dans son système d’information.
+
+L’objectif est de mettre à disposition de futures IA un point d’accès standard
+de type MCP afin de permettre des requêtes métier telles que :
+
+- renvoyer la liste des ambulanciers classés par nombre d’heures hebdomadaire descendante
+- identifier les ambulanciers qui débutent le travail le plus tôt sur le dernier mois
+- calculer le nombre d’heures moyen d’un ambulancier
+- classer les ambulanciers par nombre d’heures moyen sur une période donnée
+
+Ce serveur MCP doit être conçu comme un adaptateur entrant vers le système
+métier, sans contenir la logique métier principale.
+
+============================================================
+3. OBJECTIFS
+============================================================
+
+3.1 Objectifs fonctionnels
+
+Le serveur MCP doit permettre :
+
+- d’interroger l’activité d’un ambulancier sur une période
+- de calculer des synthèses hebdomadaires et périodiques
+- d’obtenir des classements d’ambulanciers selon des critères métier
+- d’exposer des résultats structurés, explicites et interprétables par une IA
+
+3.2 Objectifs techniques
+
+Le serveur MCP doit :
+
+- être développé en .NET 8
+- respecter une architecture Clean Architecture + hexagonale
+- exposer des outils MCP stables, nommés selon des intentions métier
+- rester découplé de la logique métier et de la persistance
+- s’appuyer sur SQL Server comme source de données
+- utiliser Entity Framework Core pour l’accès aux données
+- être sécurisé et traçable
+
+============================================================
+4. PERIMETRE DU MVP
+============================================================
+
+Le MVP couvre uniquement :
+
+- les ambulanciers
+- les données d’activité en lecture seule
+- les périodes journalières, hebdomadaires et personnalisées
+- les statistiques simples et classements
+
+Le MVP ne couvre pas :
+
+- la modification des plannings
+- la création d’affectations
+- l’écriture dans la base métier
+- les corrections manuelles via MCP
+- l’exposition libre de requêtes SQL
+- les autres catégories de personnel, sauf extension ultérieure
+
+============================================================
+5. PRINCIPES D’ARCHITECTURE
+============================================================
+
+5.1 Positionnement du serveur MCP
+
+Le serveur MCP est un adaptateur entrant.
+Il ne doit pas accéder directement aux tables SQL depuis la couche de
+présentation MCP.
+
+Les requêtes MCP doivent appeler des cas d’usage applicatifs.
+Les cas d’usage applicatifs s’appuient sur des ports.
+Les ports sont implémentés par la couche Infrastructure.
+
+5.2 Découpage attendu
+
+La solution devra être organisée selon les couches suivantes :
+
+- Domain
+- Application
+- Infrastructure
+- MCP Host / Adapter entrant
+
+5.3 Règles impératives
+
+- aucune logique métier dans l’adaptateur MCP
+- aucun accès SQL brut exposé à l’IA
+- aucun outil générique de type execute_sql
+- aucun outil de type query_text libre sans contrôle métier
+- réponses normalisées et stables
+- journalisation de tous les appels
+
+============================================================
+6. CAS D’USAGE CIBLES
+============================================================
+
+Le serveur devra pouvoir répondre aux intentions suivantes :
+
+6.1 Classement par heures hebdomadaires
+
+Question métier cible :
+"Renvoie la liste des ambulanciers classés par nombre d’heures hebdomadaire descendante"
+
+6.2 Début de travail le plus tôt
+
+Question métier cible :
+"Qui sont les ambulanciers qui débutent le travail le plus tôt ce dernier mois"
+
+6.3 Moyenne d’heures d’un ambulancier
+
+Question métier cible :
+"Combien d’heures en moyenne travaille l’ambulancier X"
+
+6.4 Classement par moyenne d’heures sur une période
+
+Question métier cible :
+"Donne la liste des ambulanciers classé par nombre d’heure moyen sur la période suivante"
+
+============================================================
+7. OUTILS MCP A EXPOSER
+============================================================
+
+Le MVP devra exposer les outils MCP suivants.
+
+------------------------------------------------------------
+7.1 get_ambulanciers_by_weekly_hours
+------------------------------------------------------------
+
+Objet :
+Retourner la liste des ambulanciers classés par nombre total d’heures sur
+une semaine donnée.
+
+Entrées :
+- weekStart : date de début de semaine
+- weekEnd : date de fin de semaine
+- agenceId : optionnel
+- categorieId : optionnel
+- includeInactive : optionnel
+
+Sortie :
+- liste classée par total d’heures décroissant
+- total heures semaine
+- nombre de jours travaillés
+- heure de première prise de poste
+- heure de dernière fin de poste
+
+Règle de tri :
+- total heures décroissant
+- puis nom en ordre alphabétique en cas d’égalité
+
+------------------------------------------------------------
+7.2 get_ambulanciers_by_earliest_observed_start
+------------------------------------------------------------
+
+Objet :
+Retourner les ambulanciers dont l’heure de début observée la plus tôt est
+la plus matinale sur une période donnée.
+
+Entrées :
+- dateFrom
+- dateTo
+- top : optionnel
+- agenceId : optionnel
+- categorieId : optionnel
+
+Sortie :
+- ambulancier
+- heure de début la plus tôt observée
+- date de cette observation
+- nombre de jours retenus dans le calcul
+
+Remarque :
+Cet outil répond à la logique "la plus tôt observée au moins une fois".
+
+------------------------------------------------------------
+7.3 get_ambulanciers_by_average_start_time
+------------------------------------------------------------
+
+Objet :
+Retourner les ambulanciers classés par heure moyenne de début sur une période.
+
+Entrées :
+- dateFrom
+- dateTo
+- top : optionnel
+- agenceId : optionnel
+- categorieId : optionnel
+
+Sortie :
+- ambulancier
+- heure moyenne de début
+- nombre de jours retenus
+- heure minimale observée
+- heure maximale observée
+
+Remarque :
+Cet outil répond à la logique "commence en moyenne le plus tôt".
+
+------------------------------------------------------------
+7.4 get_ambulancier_average_hours
+------------------------------------------------------------
+
+Objet :
+Calculer la moyenne d’heures d’un ambulancier donné sur une période.
+
+Entrées :
+- ambulancierId
+- dateFrom
+- dateTo
+- groupBy : day | week | month
+
+Sortie :
+- ambulancier
+- période demandée
+- mode de calcul
+- total heures
+- valeur moyenne
+- nombre d’unités retenues
+
+------------------------------------------------------------
+7.5 get_ambulanciers_by_average_hours
+------------------------------------------------------------
+
+Objet :
+Retourner la liste des ambulanciers classée par moyenne d’heures sur une
+période donnée.
+
+Entrées :
+- dateFrom
+- dateTo
+- groupBy : day | week | month
+- sortDirection : asc | desc
+- agenceId : optionnel
+- categorieId : optionnel
+
+Sortie :
+- liste classée
+- moyenne d’heures
+- total heures
+- nombre de jours travaillés
+- nombre de semaines retenues
+
+============================================================
+8. DEFINITIONS METIER A FIGER
+============================================================
+
+Avant le développement, les règles suivantes devront être validées avec le
+métier.
+
+8.1 Source de vérité
+
+Il faut définir précisément la source servant au calcul des heures :
+
+- planning théorique
+- pointage
+- amplitude réellement travaillée
+- missions exécutées
+- autre vue consolidée
+
+Le développement du MCP devra s’appuyer sur une seule source de vérité
+métier pour éviter les incohérences.
+
+8.2 Définition de la semaine
+
+Pour le MVP, la semaine devra être considérée de :
+
+- lundi 00:00:00
+à
+- dimanche 23:59:59
+
+8.3 Journées traversant minuit
+
+Pour le MVP, si une amplitude de travail traverse minuit, la journée sera
+rattachée au jour de prise de poste.
+
+Une évolution ultérieure pourra prévoir un découpage sur deux jours.
+
+8.4 Définition de la moyenne
+
+Le champ groupBy doit piloter le calcul :
+
+- day  = moyenne par jour travaillé
+- week = moyenne par semaine
+- month = moyenne par mois
+
+La règle exacte devra être explicitée dans la réponse du MCP.
+
+8.5 Catégorie d’employés concernée
+
+Le MVP cible prioritairement les ambulanciers.
+La règle de sélection doit être clairement définie :
+
+- catégorie métier
+- qualification
+- contrat
+- appartenance à une agence
+
+============================================================
+9. MODELE DE DONNEES FONCTIONNEL
+============================================================
+
+Le serveur MCP devra s’appuyer sur une vue de lecture métier simplifiée.
+
+La structure minimale attendue doit permettre de disposer des données suivantes :
+
+- SalarieId
+- Matricule
+- Nom
+- Prenom
+- NomComplet
+- AgenceId
+- AgenceNom
+- CategorieId
+- CategorieNom
+- DateTravail
+- HeureDebut
+- HeureFin
+- DureeHeures
+- NombreHeures
+- SemaineReference
+- MoisReference
+- AnneeReference
+
+Il est recommandé de construire une vue SQL ou une projection dédiée de
+lecture, par exemple :
+
+vw_AmbulancierActiviteJour
+
+Cette vue a pour but de simplifier les calculs statistiques et les classements.
+
+============================================================
+10. DTO DE SORTIE ATTENDUS
+============================================================
+
+Les réponses MCP devront être structurées autour de DTO stables.
+
+Exemple de DTO de classement :
+
+- SalarieId
+- Matricule
+- NomComplet
+- AgenceId
+- AgenceNom
+- TotalHeures
+- MoyenneHeures
+- NombreJoursTravailles
+- NombreSemainesConsiderees
+- HeureDebutLaPlusTot
+- HeureDebutMoyenne
+
+Exemple de DTO individuel :
+
+- SalarieId
+- NomComplet
+- DateDebut
+- DateFin
+- UniteMoyenne
+- TotalHeures
+- ValeurMoyenne
+- NombreUnites
+
+Les réponses doivent être orientées métier, pas base de données.
+
+============================================================
+11. FORMAT DES REPONSES MCP
+============================================================
+
+Les réponses doivent être :
+
+- explicites
+- stables
+- interprétables par une IA
+- suffisamment détaillées pour éviter toute ambiguïté métier
+
+Chaque réponse devra inclure si nécessaire :
+
+- calculationMode
+- dateFrom
+- dateTo
+- itemCount
+- items
+
+Exemple logique de contenu retourné :
+
+- période analysée
+- mode de calcul utilisé
+- liste des résultats
+- compteurs de contrôle
+
+Les outils ne doivent pas renvoyer de données inutiles ou sensibles non
+nécessaires au besoin.
+
+============================================================
+12. SECURITE
+============================================================
+
+12.1 Principe général
+
+Le serveur MCP devra être sécurisé.
+
+12.2 Contraintes minimales
+
+- authentification obligatoire du client appelant
+- autorisation par rôle ou périmètre
+- filtrage des données selon le profil
+- journalisation de tous les appels
+- limitation des données exposées au strict besoin
+- refus des appels incomplets ou incohérents
+
+12.3 Règles d’accès possibles
+
+Exemples de règles attendues :
+
+- un utilisateur agence ne voit que son agence
+- un utilisateur direction voit l’ensemble
+- un utilisateur salarié ne voit que ses propres données
+
+Le mécanisme exact d’authentification sera défini par l’équipe technique,
+en cohérence avec l’écosystème de sécurité existant.
+
+============================================================
+13. TRACABILITE ET AUDIT
+============================================================
+
+Chaque appel MCP devra être tracé avec au minimum :
+
+- date et heure
+- identité de l’appelant
+- outil invoqué
+- paramètres reçus
+- durée de traitement
+- statut du traitement
+- nombre d’éléments retournés
+- détail de l’erreur en cas d’échec
+
+Cette traçabilité est obligatoire pour :
+
+- l’audit
+- le support
+- la sécurité
+- l’analyse des usages
+
+============================================================
+14. EXIGENCES TECHNIQUES
+============================================================
+
+14.1 Technologies imposées
+
+- .NET 8
+- SQL Server
+- Entity Framework Core
+- architecture Clean Architecture
+- architecture hexagonale
+
+14.2 Langages attendus
+
+Conformément aux standards internes :
+
+- C# pour le projet hôte MCP
+- VB.NET pour la logique métier réutilisable si intégrée à l’écosystème ERP existant
+
+14.3 Organisation logique recommandée
+
+Exemple de structure :
+
+- Company.StaffActivity.Domain
+- Company.StaffActivity.Application
+- Company.StaffActivity.Infrastructure
+- Company.StaffActivity.McpServer
+
+14.4 Exigences de qualité
+
+- code testable
+- séparation stricte des responsabilités
+- contrats explicites
+- absence de dépendance de la couche Domain vers Infrastructure
+- absence de dépendance de la couche Application vers l’hôte MCP
+
+============================================================
+15. EXIGENCES DE PERFORMANCE
+============================================================
+
+Le serveur doit répondre de manière fluide pour des requêtes usuelles sur des
+périodes raisonnables.
+
+Les développeurs devront :
+
+- éviter les requêtes N+1
+- utiliser des projections ciblées
+- limiter les champs remontés
+- indexer correctement les sources SQL utilisées
+- prévoir si nécessaire une vue SQL optimisée de lecture
+
+Les traitements statistiques lourds doivent être conçus de manière à ne pas
+bloquer inutilement le système.
+
+============================================================
+16. GESTION DES ERREURS
+============================================================
+
+Le serveur MCP devra gérer proprement les cas suivants :
+
+- période invalide
+- dateFrom > dateTo
+- ambulancier introuvable
+- aucun résultat
+- groupBy invalide
+- appelant non autorisé
+- erreur technique de persistance
+
+Les erreurs doivent être compréhensibles, structurées et journalisées.
+
+============================================================
+17. TESTS ATTENDUS
+============================================================
+
+Les développements devront être accompagnés de tests couvrant au minimum :
+
+- calcul des heures hebdomadaires
+- tri décroissant sur les heures
+- moyenne par jour
+- moyenne par semaine
+- moyenne par mois
+- heure la plus tôt observée
+- heure moyenne de début
+- filtrage par agence
+- filtrage par catégorie
+- gestion des périodes invalides
+- gestion des égalités de classement
+
+Il est attendu :
+
+- tests unitaires sur les cas d’usage
+- tests d’intégration sur la couche Infrastructure
+- tests de contrat sur les outils MCP si possible
+
+============================================================
+18. LIVRABLES ATTENDUS
+============================================================
+
+Les développeurs devront fournir :
+
+- la solution source complète
+- les projets organisés selon l’architecture définie
+- les outils MCP opérationnels du MVP
+- les tests automatisés
+- les scripts éventuels de création de vue SQL ou d’objets nécessaires
+- la documentation technique minimale de déploiement
+- la documentation des outils exposés
+
+============================================================
+19. HORS PERIMETRE
+============================================================
+
+Ne fait pas partie de ce lot :
+
+- la modification des données via MCP
+- la gestion des congés
+- la gestion des absences complexes
+- les exports bureautiques
+- les workflows RH avancés
+- les alertes automatiques
+- la planification des équipages
+- les autres modules de l’ERP
+- le questionnement libre sur toutes les données RH
+
+============================================================
+20. STRATEGIE DE REALISATION RECOMMANDEE
+============================================================
+
+Ordre conseillé :
+
+Etape 1
+- définir la source de vérité
+- figer les règles métier
+- définir la vue de lecture
+
+Etape 2
+- développer la couche Domain
+- développer les cas d’usage Application
+- développer l’accès Infrastructure via EF Core
+
+Etape 3
+- exposer les 5 outils MCP du MVP
+- mettre en place la sécurité et la journalisation
+
+Etape 4
+- ajouter les tests
+- valider les résultats avec le métier
+- préparer l’industrialisation
+
+============================================================
+21. CRITERES D’ACCEPTATION
+============================================================
+
+Le lot sera considéré comme acceptable si :
+
+- les 5 outils MCP sont disponibles et documentés
+- les réponses retournées sont conformes aux règles métier validées
+- les classements sont corrects
+- les moyennes sont exactes
+- la sécurité est opérationnelle
+- les appels sont journalisés
+- l’architecture respecte les principes attendus
+- aucune écriture en base n’est réalisée par le MCP
+- aucune requête SQL libre n’est exposée
+
+============================================================
+22. CONCLUSION
+============================================================
+
+Ce premier serveur MCP doit constituer une base propre, sécurisée et
+évolutive pour l’exposition des données d’activité des ambulanciers aux IA.
+
+Le choix retenu est celui d’un périmètre volontairement limité, centré sur
+des outils métier explicites en lecture seule, afin de garantir :
+
+- la maîtrise fonctionnelle
+- la sécurité
+- la stabilité des résultats
+- la réutilisabilité future dans l’écosystème applicatif
+
+Fin du document.
